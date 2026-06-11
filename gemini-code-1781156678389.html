@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SKYCAST GLOBAL - 전세계 날씨 대시보드</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+        .glass { background: rgba(255, 255, 255, 0.15); backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.2); }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    </style>
+</head>
+<body class="bg-slate-900 text-white font-sans min-h-screen">
+
+    <header class="p-4 max-w-7xl mx-auto flex flex-col md:flex-row justify-between items-center gap-4">
+        <div class="flex items-center gap-3">
+            <i class="fa-solid fa-earth-asia text-2xl text-amber-400"></i>
+            <h1 class="text-2xl font-black tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-blue-500">SKYCAST GLOBAL</h1>
+            <span id="cache-badge" class="text-xs bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 px-2 py-0.5 rounded-full hidden">캐시 데이터</span>
+        </div>
+
+        <div class="flex items-center gap-2 w-full md:w-auto">
+            <div class="relative flex-1 md:w-96">
+                <input id="search-input" type="text" placeholder="도시명 입력 (예: 서울, 도쿄, 뉴욕, London, Paris)..." class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl pl-4 pr-10 py-2.5 focus:outline-none focus:border-cyan-400 text-sm">
+                <button id="search-btn" class="absolute right-3 top-3 text-slate-400 hover:text-white"><i class="fa-solid fa-magnifying-glass"></i></button>
+            </div>
+            <button id="gps-btn" class="bg-slate-800 border border-slate-700 p-2.5 rounded-xl hover:bg-slate-700 transition" title="현재 위치 GPS 브리핑">
+                <i class="fa-solid fa-location-crosshairs text-cyan-400"></i>
+            </button>
+        </div>
+    </header>
+
+    <main class="max-w-7xl mx-auto p-4 grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+        <div class="space-y-6">
+            <div id="main-weather-card" class="rounded-3xl p-6 shadow-xl relative overflow-hidden transition-all duration-700 bg-gradient-to-br from-cyan-500 to-blue-600">
+                <div class="flex justify-between items-start">
+                    <div>
+                        <h2 id="region-name" class="text-3xl font-extrabold">서울특별시</h2>
+                        <p id="current-date" class="text-sm opacity-80 mt-1">데이터 동기화 중...</p>
+                    </div>
+                    <span id="data-mode-tag" class="bg-white/20 text-white text-xs font-semibold px-3 py-1 rounded-full backdrop-blur-sm">통합 모드</span>
+                </div>
+
+                <div class="flex items-center justify-between my-8">
+                    <div>
+                        <div class="flex items-start">
+                            <span id="current-temp" class="text-7xl font-black tracking-tighter">--</span>
+                            <span class="text-3xl font-bold mt-1">°C</span>
+                        </div>
+                        <p id="weather-desc" class="text-lg font-medium mt-1">--</p>
+                    </div>
+                    <i id="main-weather-icon" class="fa-solid fa-sun text-7xl text-amber-300 drop-shadow-md"></i>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2 pt-4 border-t border-white/20 text-sm">
+                    <div class="glass rounded-xl p-3">
+                        <span class="block text-xs opacity-70">습도</span>
+                        <span id="humidity-val" class="font-bold text-base">-- %</span>
+                    </div>
+                    <div class="glass rounded-xl p-3">
+                        <span class="block text-xs opacity-70">체감 온도</span>
+                        <span id="feels-like-temp" class="font-bold text-base">-- °C</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-slate-800/80 border border-slate-700/60 rounded-3xl p-5 shadow-lg">
+                <div class="flex items-center gap-2 mb-3">
+                    <i class="fa-solid fa-robot text-cyan-400"></i>
+                    <h3 class="font-bold text-base">글로벌 날씨 분석 브리핑</h3>
+                </div>
+                <div class="bg-slate-900/50 rounded-2xl p-4 border border-slate-700/30 text-sm leading-relaxed text-slate-300" id="ai-summary">
+                    데이터를 분석하고 있습니다...
+                </div>
+            </div>
+        </div>
+
+        <div class="space-y-6">
+            <div class="bg-slate-800/80 border border-slate-700/60 rounded-3xl p-5 shadow-lg">
+                <h3 class="font-bold text-base mb-4 flex items-center gap-2">
+                    <i class="fa-solid fa-smog text-teal-400"></i> 대기질 환경 정보 (글로벌 AQI)
+                </h3>
+                <div class="grid grid-cols-1 gap-4">
+                    <div class="bg-slate-900/50 border border-slate-700/40 rounded-2xl p-4 text-center">
+                        <span class="text-xs text-slate-400 block mb-1">대기오염 지수 등급</span>
+                        <span id="aqi-status" class="inline-block text-xs font-bold px-2 py-0.5 rounded-full mb-1">측정 중</span>
+                        <span id="aqi-value" class="block text-2xl font-black">Grade --</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-slate-800/80 border border-slate-700/60 rounded-3xl p-5 shadow-lg">
+                <h3 class="font-bold text-base mb-4 flex items-center gap-2">
+                    <i class="fa-solid fa-globe text-orange-400"></i> 글로벌 여행/생활 지수
+                </h3>
+                <div class="space-y-3">
+                    <div class="flex items-center justify-between p-3 bg-slate-900/40 rounded-xl">
+                        <div class="flex items-center gap-3">
+                            <i class="fa-solid fa-wind text-blue-400 w-5 text-center"></i>
+                            <div>
+                                <span class="font-medium text-sm block">현지 풍속</span>
+                                <span class="text-xs text-slate-400" id="wind-desc">--</span>
+                            </div>
+                        </div>
+                        <span id="wind-value" class="text-sm font-bold bg-slate-800 px-3 py-1 rounded-full">-- m/s</span>
+                    </div>
+                    <div class="flex items-center justify-between p-3 bg-slate-900/40 rounded-xl">
+                        <div class="flex items-center gap-3">
+                            <i class="fa-solid fa-plane-departure text-purple-400 w-5 text-center"></i>
+                            <div>
+                                <span class="font-medium text-sm block">실외 관광 적합도</span>
+                                <span class="text-xs text-slate-400" id="tour-desc">--</span>
+                            </div>
+                        </div>
+                        <span id="tour-value" class="text-sm font-bold bg-slate-800 px-3 py-1 rounded-full">--</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="bg-slate-800/80 border border-slate-700/60 rounded-3xl p-5 shadow-lg flex flex-col h-full min-h-[400px]">
+            <h3 class="font-bold text-base mb-3 flex items-center gap-2">
+                <i class="fa-solid fa-map-location-dot text-indigo-400"></i> 글로벌 관측망 지도 레이어
+            </h3>
+            <div id="weather-map" class="w-full flex-1 rounded-2xl border border-slate-700 overflow-hidden z-10"></div>
+        </div>
+    </main>
+
+    <script>
+        // =========================================================
+        // ⚠️ 실제 API 키가 없어도 아래 사전 기반으로 해외 도시까지 데모 작동합니다!
+        // =========================================================
+        const CONFIG = {
+            OPENWEATHER_KEY: "YOUR_OPENWEATHER_API_KEY", 
+        };
+
+        // 국내외 주요 도시 좌표 매핑 사전 (한글/영어 완벽 대응)
+        const GLOBAL_CITIES = {
+            // 국내
+            "서울": { name: "서울특별시 (Korea)", lat: 37.5665, lon: 126.9780, eng: "Seoul" },
+            "seoul": { name: "서울특별시 (Korea)", lat: 37.5665, lon: 126.9780, eng: "Seoul" },
+            "부산": { name: "부산광역시 (Korea)", lat: 35.1796, lon: 129.0756, eng: "Busan" },
+            "busan": { name: "부산광역시 (Korea)", lat: 35.1796, lon: 129.0756, eng: "Busan" },
+            "제주": { name: "제주도 (Korea)", lat: 33.4996, lon: 126.5312, eng: "Jeju" },
+            "jeju": { name: "제주도 (Korea)", lat: 33.4996, lon: 126.5312, eng: "Jeju" },
+            
+            // 해외 주요 도시 추가
+            "도쿄": { name: "도쿄 (Japan)", lat: 35.6762, lon: 139.6503, eng: "Tokyo" },
+            "tokyo": { name: "도쿄 (Japan)", lat: 35.6762, lon: 139.6503, eng: "Tokyo" },
+            "뉴욕": { name: "뉴욕 (USA)", lat: 40.7128, lon: -74.0060, eng: "New York" },
+            "new york": { name: "뉴욕 (USA)", lat: 40.7128, lon: -74.0060, eng: "New York" },
+            "런던": { name: "런던 (UK)", lat: 51.5074, lon: -0.1278, eng: "London" },
+            "london": { name: "런던 (UK)", lat: 51.5074, lon: -0.1278, eng: "London" },
+            "파리": { name: "파리 (France)", lat: 48.8566, lon: 2.3522, eng: "Paris" },
+            "paris": { name: "파리 (France)", lat: 48.8566, lon: 2.3522, eng: "Paris" },
+            "베이징": { name: "베이징 (China)", lat: 39.9042, lon: 116.4074, eng: "Beijing" },
+            "beijing": { name: "베이징 (China)", lat: 39.9042, lon: 116.4074, eng: "Beijing" },
+            "시드니": { name: "시드니 (Australia)", lat: -33.8688, lon: 151.2093, eng: "Sydney" },
+            "sydney": { name: "시드니 (Australia)", lat: -33.8688, lon: 151.2093, eng: "Sydney" },
+            "로스앤젤레스": { name: "로스앤젤레스 (USA)", lat: 34.0522, lon: -118.2437, eng: "Los Angeles" },
+            "la": { name: "로스앤젤레스 (USA)", lat: 34.0522, lon: -118.2437, eng: "Los Angeles" },
+            "losangeles": { name: "로스앤젤레스 (USA)", lat: 34.0522, lon: -118.2437, eng: "Los Angeles" }
+        };
+
+        let map;
+        let mapMarker;
+        const CACHE_DURATION = 10 * 60 * 1000; 
+
+        function initMap() {
+            // 전세계를 볼 수 있도록 줌 레벨을 조금 낮춰서(3) 시작합니다.
+            map = L.map('weather-map', {zoomControl: false}).setView([37.5665, 126.9780], 5);
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+                attribution: '&copy; OpenStreetMap'
+            }).addTo(map);
+            mapMarker = L.marker([37.5665, 126.9780]).addTo(map);
+        }
+
+        async function fetchWeatherData(rawQuery, isCoords = false) {
+            let query = isCoords ? "" : rawQuery.trim().toLowerCase();
+            const cacheKey = `live_weather_${isCoords ? query.lat + '_' + query.lon : query}`;
+            const cached = localStorage.getItem(cacheKey);
+            const now = new Date().getTime();
+
+            if (cached) {
+                const parsed = JSON.parse(cached);
+                if (now - parsed.timestamp < CACHE_DURATION) {
+                    document.getElementById('cache-badge').classList.remove('hidden');
+                    renderUI(parsed.data);
+                    return;
+                }
+            }
+
+            document.getElementById('cache-badge').classList.add('hidden');
+
+            // 💡 API 키가 없는 데모 상태일 때 처리 로직
+            if (!CONFIG.OPENWEATHER_KEY || CONFIG.OPENWEATHER_KEY === "YOUR_OPENWEATHER_API_KEY") {
+                document.getElementById('data-mode-tag').innerText = "글로벌 데모";
+                document.getElementById('data-mode-tag').className = "bg-amber-500/20 text-amber-400 text-xs font-semibold px-3 py-1 rounded-full backdrop-blur-sm";
+                
+                let mockData;
+                if (isCoords) {
+                    mockData = generateGlobalMock(rawQuery.lat, rawQuery.lon, "내 위치 주변");
+                } else {
+                    const matched = GLOBAL_CITIES[query];
+                    if (matched) {
+                        mockData = generateGlobalMock(matched.lat, matched.lon, matched.name);
+                    } else {
+                        // 사전에 없는 낯선 도시를 쳤을 경우 예외처리: 무작위 해외 좌표 시뮬레이션
+                        const randLat = (Math.random() * 100) - 20; // 다양한 대륙 분포
+                        const randLon = (Math.random() * 200) - 100;
+                        mockData = generateGlobalMock(randLat, randLon, `${rawQuery} (글로벌 관측지점)`);
+                    }
+                }
+                renderUI(mockData);
+                return;
+            }
+
+            // 💡 실제 API 키가 작동할 때 처리 로직
+            try {
+                document.getElementById('data-mode-tag').innerText = "실시간 글로벌 API";
+                document.getElementById('data-mode-tag').className = "bg-cyan-500/20 text-cyan-400 text-xs font-semibold px-3 py-1 rounded-full backdrop-blur-sm";
+
+                let url;
+                if (isCoords) {
+                    url = `https://api.openweathermap.org/data/2.5/weather?lat=${rawQuery.lat}&lon=${rawQuery.lon}&appid=${CONFIG.OPENWEATHER_KEY}&units=metric&lang=kr`;
+                } else {
+                    const matched = GLOBAL_CITIES[query];
+                    const apiQuery = matched ? matched.eng : rawQuery;
+                    url = `https://api.openweathermap.org/data/2.5/weather?q=${apiQuery}&appid=${CONFIG.OPENWEATHER_KEY}&units=metric&lang=kr`;
+                }
+
+                const res = await fetch(url);
+                if (!res.ok) throw new Error("해당 국제 도시를 데이터베이스에서 찾을 수 없습니다.");
+                const data = await res.json();
+
+                // 오염도 패치
+                const airUrl = `https://api.openweathermap.org/data/2.5/air_pollution?lat=${data.coord.lat}&lon=${data.coord.lon}&appid=${CONFIG.OPENWEATHER_KEY}`;
+                const airRes = await fetch(airUrl);
+                const airData = await airRes.json();
+
+                // 국가 코드 가져오기 (예: KR, JP, US)
+                const country = data.sys.country ? ` (${data.sys.country})` : "";
+
+                const combinedData = {
+                    name: data.name + country,
+                    temp: data.main.temp,
+                    feels_like: data.main.feels_like,
+                    humidity: data.main.humidity,
+                    description: data.weather[0].description,
+                    main_cond: data.weather[0].main,
+                    wind_speed: data.wind.speed,
+                    lat: data.coord.lat,
+                    lon: data.coord.lon,
+                    aqi: airData.list[0].main.aqi
+                };
+
+                localStorage.setItem(cacheKey, JSON.stringify({ timestamp: now, data: combinedData }));
+                renderUI(combinedData);
+
+            } catch (err) {
+                alert(err.message + " 임시 모의 매핑으로 전환합니다.");
+                const fallback = generateGlobalMock(35.6, 139.6, `${rawQuery} (Fallback)`);
+                renderUI(fallback);
+            }
+        }
+
+        function renderUI(data) {
+            document.getElementById('region-name').innerText = data.name;
+            document.getElementById('current-date').innerText = new Date().toLocaleString('ko-KR', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+            document.getElementById('current-temp').innerText = Math.round(data.temp);
+            document.getElementById('weather-desc').innerText = data.description;
+            document.getElementById('feels-like-temp').innerText = Math.round(data.feels_like);
+            document.getElementById('humidity-val').innerText = `${data.humidity} %`;
+            document.getElementById('wind-value').innerText = `${data.wind_speed} m/s`;
+
+            if (data.wind_speed > 5) {
+                document.getElementById('wind-desc').innerText = "강풍 경보 기류 통과 중, 항공편 지연을 체크하세요.";
+            } else {
+                document.getElementById('wind-desc').innerText = "기류 환경 안정적이며 난기류 위험이 적습니다.";
+            }
+
+            // 관광 적합도 판단 지수
+            const cond = data.main_cond.toLowerCase();
+            if (cond.includes('rain') || data.description.includes('비')) {
+                document.getElementById('tour-value').innerText = "실내 추천";
+                document.getElementById('tour-desc').innerText = "강수량 증가로 박물관 등 실내 코스를 권장합니다.";
+            } else if (data.temp > 30) {
+                document.getElementById('tour-value').innerText = "폭염 주의";
+                document.getElementById('tour-desc').innerText = "현지 온도가 너무 높으니 수분을 자주 섭취하세요.";
+            } else {
+                document.getElementById('tour-value').innerText = "최적";
+                document.getElementById('tour-desc').innerText = "야외 랜드마크 도보 관광에 완벽한 날씨입니다.";
+            }
+
+            // AQI 제어
+            const aqiStatus = document.getElementById('aqi-status');
+            const aqiValue = document.getElementById('aqi-value');
+            const aqiMap = {
+                1: { text: "Excellent (매우좋음)", class: "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30" },
+                2: { text: "Good (보통)", class: "bg-blue-500/20 text-blue-400 border border-blue-500/30" },
+                3: { text: "Lightly Polluted (주의)", class: "bg-amber-500/20 text-amber-400 border border-amber-500/30" },
+                4: { text: "Heavy (나쁨)", class: "bg-orange-500/20 text-orange-400 border border-orange-500/30" },
+                5: { text: "Hazardous (위험)", class: "bg-rose-500/20 text-rose-400 border border-rose-500/30" }
+            };
+            const currentAqi = aqiMap[data.aqi] || { text: "Good (보통)", class: "bg-blue-500/20 text-blue-400 border border-blue-500/30" };
+            aqiStatus.innerText = currentAqi.text;
+            aqiStatus.className = `inline-block text-xs font-bold px-2 py-0.5 rounded-full mb-1 ${currentAqi.class}`;
+            aqiValue.innerText = `Index ${data.aqi || '1'}`;
+
+            // 배경색 체인지
+            const card = document.getElementById('main-weather-card');
+            const icon = document.getElementById('main-weather-icon');
+            if (cond.includes('rain') || data.description.includes('비')) {
+                card.className = "rounded-3xl p-6 shadow-xl relative overflow-hidden transition-all duration-700 bg-gradient-to-br from-gray-700 to-slate-900";
+                icon.className = "fa-solid fa-cloud-showers-water text-7xl text-slate-400";
+            } else {
+                card.className = "rounded-3xl p-6 shadow-xl relative overflow-hidden transition-all duration-700 bg-gradient-to-br from-indigo-500 via-purple-500 to-pink-600";
+                icon.className = "fa-solid fa-cloud-sun text-7xl text-amber-200 animate-pulse";
+            }
+
+            document.getElementById('ai-summary').innerHTML = `🤖 <strong>글로벌 통합 리포트:</strong> 현지 모니터링 결과 해당 대륙 중심부 기온은 ${Math.round(data.temp)}°C 이며 체감 강도는 ${Math.round(data.feels_like)}°C 입니다. 현재 대기질 등급 상태는 '<strong>${currentAqi.text}</strong>' 로서, 전체적인 실외 관광 지수는 <strong>${document.getElementById('tour-value').innerText}</strong> 등급으로 수렴됩니다.`;
+
+            if (map) {
+                // 해외 도시로 수월하게 날아갈 수 있도록 보정 (대륙 이동 시 부드러운 줌인 효과)
+                map.setView([data.lat, data.lon], 7);
+                mapMarker.setLatLng([data.lat, data.lon]).bindPopup(`<b>${data.name}</b> 글로벌 관측소 좌표`).openPopup();
+            }
+        }
+
+        // 글로벌 더미데이터 공식 연산기
+        function generateGlobalMock(lat, lon, cityName) {
+            const seed = Math.abs(Math.sin(lat) * 15);
+            const tempValue = Math.round(12 + (seed % 18)); // 12도 ~ 30도 무작위 매칭
+            const rainy = seed > 11;
+            return {
+                name: cityName,
+                temp: tempValue,
+                feels_like: tempValue - 1.2,
+                humidity: rainy ? 88 : 50,
+                description: rainy ? "Rainy (국제적 강수 비대응)" : "Clear Sky (맑은 대기권)",
+                main_cond: rainy ? "Rain" : "Clear",
+                wind_speed: 2.3 + (seed % 4),
+                lat: lat,
+                lon: lon,
+                aqi: Math.floor((seed % 4) + 1)
+            };
+        }
+
+        function loadGPS() {
+            if (navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition((pos) => {
+                    fetchWeatherData({ lat: pos.coords.latitude, lon: pos.coords.longitude }, true);
+                }, () => {
+                    alert("GPS 수신 거부로 기본 위치인 서울로 타게팅합니다.");
+                    fetchWeatherData("서울");
+                });
+            }
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            initMap();
+            fetchWeatherData("서울");
+
+            document.getElementById('search-input').addEventListener('keypress', (e) => {
+                if (e.key === 'Enter') {
+                    fetchWeatherData(e.target.value);
+                    e.target.value = '';
+                }
+            });
+            document.getElementById('search-btn').onclick = () => {
+                const input = document.getElementById('search-input');
+                fetchWeatherData(input.value);
+                input.value = '';
+            };
+            document.getElementById('gps-btn').onclick = loadGPS;
+        });
+    </script>
+</body>
+</html>
